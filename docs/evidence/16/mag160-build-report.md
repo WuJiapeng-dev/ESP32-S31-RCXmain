@@ -1,10 +1,10 @@
 # MAG160（STM32F103）编译证据 — 提示词16 门禁 C
 
 ## 编译环境
-- 工程：C:\Users\yyn\Desktop\MAG160\Project.uvprojx
+- 工程：<MAG160 工程目录>\Project.uvprojx
 - 编译器：ARMCC V5.06 update 5 (build 528)（本机实装版本）
 - 器件：STM32F103C8（工程原有选型，未改动）
-- 分散加载：C:\Users\yyn\Desktop\电路板过热保护器\02-slave-stm32f103\thermal_guard_f103.sct
+- 分散加载：<工程根目录>\02-slave-stm32f103\thermal_guard_f103.sct
 
 ## 编译结果（2026-12-07 09:04:44）
 ```

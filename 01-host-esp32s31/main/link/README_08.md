@@ -168,13 +168,13 @@ Hard resetting via RTS pin...
 
 ### D-01 工程根中文路径导致 ESP-IDF 无法编译（**已修正，需同步 §17**
 
-- **实测**：在 `C:\Users\yyn\Desktop\电路板过热保护器\` 下直接 `idf.py build` 失败：
+- **实测**：在 `<工程根目录>\` 下直接 `idf.py build` 失败：
   ```
   riscv32-esp-elf-gcc.exe: fatal error: cannot read spec file
-  'C:/Users/yyn/Desktop/\x0a/_tmp_probe_s31/build/specs/picolibc.specs': Invalid argument
+  '<桌面目录>/\x0a/_tmp_probe_s31/build/specs/picolibc.specs': Invalid argument
   ```
   原因是 GBK 解码 UTF-8 路径失败（与桌面 `S31-main1\交接说明_给下一个AI.md` §8.1 "工程路径必须是纯 ASCII" 一致）。
-- **修正**：新增 `09-build/build_module.ps1`，把 `09-build/<target>` 与引用的源码目录同步到 ASCII 路径 `D:\esp\projects\thermal_guard\` 后编译；**工程根源码不动、产物只在 ASCII 目录**。
+- **修正**：新增 `09-build/build_module.ps1`，把 `09-build/<target>` 与引用的源码目录同步到 ASCII 路径 `<ESP-IDF 工程目录>\thermal_guard\` 后编译；**工程根源码不动、产物只在 ASCII 目录**。
 - **结论**：工程根仍为唯一可修改目录（§15），ASCII 目录仅作编译暂存，不入 git。
 
 ### D-02 COM8 串口被卡死进程独占（**已由用户拔插 USB 解除，接板验证已完成**）

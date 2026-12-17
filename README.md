@@ -1,10 +1,13 @@
 # 电路板过热保护器 · 工程仓库
 
+> **文档更新（2026-12-17）**：最新实现状态、硬件引脚、目录映射与已知问题见 [docs/STATUS.md](docs/STATUS.md)；本地路径、可移植性与安全说明见 [docs/SECURITY_AND_PORTABILITY.md](docs/SECURITY_AND_PORTABILITY.md)。本次只改文档，未移动文件，未改源码/脚本/工程文件。README 下方部分历史表述（如“摄像头 P1 迁移”“直接 git push”）已过时，以本文与最新提交 `1715ca0` 为准。
+
+
 双 MCU：**主机 ESP32-S31**（视觉/测温/判定/语音/断电）＋ **从机 STM32F103**（显示/运动/按键）。
 核心保护链完全脱机；S31↔F103 链路 = **硬件 UART1（IO38/IO13 ↔ PA9/PA10，4.5 Mbps 8N1 + DMA）**。
 
 > 本仓库为下游（DeepSeek harness 子 Agent）**唯一允许修改**的输出目录。
-> 例外：STM32 端施工地为 `C:\Users\yyn\Desktop\MAG160`（提示词 16 §2.5 指定）。
+> 例外：STM32 端施工地为 `<MAG160 工程目录>`（提示词 16 §2.5 指定）。
 
 ---
 
@@ -26,7 +29,7 @@
 | 套 | 位置 | 工具链 | 产物 | 怎么开 |
 | --- | --- | --- | --- | --- |
 | **ESP-IDF**（主） | `01-host-esp32s31/` | ESP-IDF v6.1 | `.bin` `.elf` `.map` | **VS Code 直接打开此目录** |
-| **Keil**（从机） | `02-slave-stm32f103/`<br>施工地 `C:\Users\yyn\Desktop\MAG160` | Keil MDK 5 / ARMCC 5.06u5 | `.hex` `.axf` | 双击 `MAG160\Project.uvprojx` |
+| **Keil**（从机） | `02-slave-stm32f103/`<br>施工地 `<MAG160 工程目录>` | Keil MDK 5 / ARMCC 5.06u5 | `.hex` `.axf` | 双击 `MAG160\Project.uvprojx` |
 | **Arduino**（骨架） | `06-arduino-skeleton/` | arduino-cli + esp32 core | `.bin` `.elf` | `arduino-cli compile` |
 
 ### VS Code 打开 ESP32 工程
@@ -109,7 +112,7 @@ release/
 │   ├── 提示词/                 13 条提示词（只读）
 │   ├── 一期交付总览.md
 │   ├── 使用说明书.md
-│   └── 用说明书.md
+│   └── 接完线怎么用.md
 ├── 一键脚本/                   中文双击入口（跳板，不改原件）
 │   ├── 00-脚本总菜单.bat
 │   ├── 01..14-*.bat
@@ -132,7 +135,7 @@ release/
 | STM32 固件 | 编译通过（0 error，`MAG160\Objects\Project.hex`） |
 | Arduino 骨架 | 逻辑验证 23 项过；编译待 arduino-cli |
 | 检验网站 | 编解码 67 项过；演示模式 9 项过 |
-| 摄像头 P1 迁移 | P1 16 脚全 PASS；DVP matrix 可行；驱动已接 |
+| 摄像头（原 P1 迁移方案已废弃） | 提交 `1715ca0` 改回板载 DVP 座并修正引脚；模组未插入，抓帧未验证（见 docs/STATUS.md） |
 
 ---
 
@@ -179,7 +182,7 @@ node src\mock_device.js --ws 8080 --demo    # 演示设备
 ## Git 规范
 
 - 每完成一个阶段立即 `git commit`（中文信息 + 模块号 + 范围）
-- 自验证通过后可直接 `git push`（用户长期授权 2026-12-03）
+- 自验证通过、并经用户当次确认后再推送（以当前协作规则为准）
 - 远程：`https://github.com/WuJiapeng-dev/ESP32-S31-`
 
 ---

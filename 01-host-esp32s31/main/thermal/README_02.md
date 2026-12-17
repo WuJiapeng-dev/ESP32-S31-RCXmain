@@ -116,7 +116,7 @@ SELFTEST02 RESULT=PASS
 
 ## 6. 环境补充说明（对后续模块通用）
 
-- **IDF v6.1 已把 USB Host 层从核心 IDF 移除**，须用组件管理器 `espressif/usb`（v1.6.0，支持 esp32s31）。本机离线：从 `D:\esp\projects\xiaozhi-esp32-s31\managed_components` 暂存到 `D:\esp\projects\thermal_guard\managed_components\usb`（目录名即组件名；同时把 `idf_component.yml` 重命名为 `.offline` 以避免组件管理器被要求）。
+- **IDF v6.1 已把 USB Host 层从核心 IDF 移除**，须用组件管理器 `espressif/usb`（v1.6.0，支持 esp32s31）。本机离线：从 `<ESP-IDF 工程目录>\xiaozhi-esp32-s31\managed_components` 暂存到 `<ESP-IDF 工程目录>\thermal_guard\managed_components\usb`（目录名即组件名；同时把 `idf_component.yml` 重命名为 `.offline` 以避免组件管理器被要求）。
 - 主机原生编译器：`winget install MartinStorsjo.LLVM-MinGW.UCRT` → `09-build/run_host_tests.ps1` 一键跑 `00-shared/test/*.c`。
 - CMake 中通过 `set(EXTRA_COMPONENT_DIRS .../managed_components)` 注册离线组件。
 

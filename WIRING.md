@@ -214,7 +214,7 @@
 
 | 组件 | 位置 | 说明 |
 | --- | --- | --- |
-| `usb`（espressif/usb v1.6.0） | `D:\esp\projects\thermal_guard\managed_components\usb` | IDF v6.1 已把 USB Host 移出核心，须组件管理器提供；离线暂存，`idf_component.yml`→`.offline` 避免联网 |
+| `usb`（espressif/usb v1.6.0） | `<ESP-IDF 工程目录>\thermal_guard\managed_components\usb` | IDF v6.1 已把 USB Host 移出核心，须组件管理器提供；离线暂存，`idf_component.yml`→`.offline` 避免联网 |
 
 ### 5.4 模块 07 · 3.7 F103 显示与底盘运动（Final-2026-12-05）
 

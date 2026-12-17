@@ -19,7 +19,7 @@
 | 套 | 结果 | 说明 |
 | --- | --- | --- |
 | ESP32-S31 | PASS | 整机固件 01-host-esp32s31/main/main.cpp |
-| STM32F103 | PASS | Keil 工程 C:\Users\yyn\Desktop\MAG160\Project.uvprojx |
+| STM32F103 | PASS | Keil 工程 <MAG160 工程目录>\Project.uvprojx |
 | Arduino | SKIP | 缺 arduino-cli，见 tools/build_arduino.bat 安装说明 |
 
 ## 产物清单

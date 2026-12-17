@@ -18,7 +18,7 @@
 ### 一行命令启动
 
 ```powershell
-cd C:\Users\yyn\Desktop\电路板过热保护器
+cd <工程根目录>
 一键脚本\13-打开检验网站.bat
 ```
 
@@ -60,7 +60,7 @@ cd C:\Users\yyn\Desktop\电路板过热保护器
 这是硬要求（§8.4）：不接板、不开串口，只开页面也能看到画面在动。
 
 ```powershell
-cd C:\Users\yyn\Desktop\电路板过热保护器\03-web-verify
+cd <工程根目录>\03-web-verify
 node src\mock_device.js --ws 8080 --demo
 ```
 
