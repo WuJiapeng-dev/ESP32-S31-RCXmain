@@ -75,8 +75,34 @@ bool cam_service_ready(void)
 
 void cam_service_preview(bool on)
 {
-    s_preview = on;
-    ESP_LOGI(kTag, "preview -> %s", on ? "ON" : "OFF");
+    /*
+     * 摄像头按需启停（2026-12-21）：
+     *   打开预览/识别 → 首次使用时才初始化（探测 PID 通过后才申请帧缓冲）；
+     *   关闭 → 立即释放 DVP/SCCB 与 614 KB 帧缓冲，避免长期占着 PSRAM。
+     * 相机故障只降级识别功能，不影响保护链（铁律不变）。
+     */
+    if (on) {
+        if (!s_ready) {
+            const esp_err_t err = cam_service_init();
+            if (err != ESP_OK) {
+                ESP_LOGW(kTag, "preview requested but camera unavailable (%s) -> recognition degraded",
+                         esp_err_to_name(err));
+                s_preview = false;
+                return;
+            }
+        }
+        s_preview = true;
+        ESP_LOGI(kTag, "preview -> ON (camera acquired)");
+        return;
+    }
+
+    s_preview = false;
+    if (s_ready) {
+        cam_service_deinit();
+        ESP_LOGI(kTag, "preview -> OFF (camera released)");
+    } else {
+        ESP_LOGI(kTag, "preview -> OFF");
+    }
 }
 
 bool cam_service_previewing(void)
@@ -95,11 +121,15 @@ bool cam_service_may_capture(uint32_t now_ms_val)
 
 esp_err_t cam_service_grab_visible(uint16_t *out, uint32_t timeout_ms)
 {
-    if (!s_ready) {
-        return ESP_ERR_INVALID_STATE;
-    }
     if (out == NULL) {
         return ESP_ERR_INVALID_ARG;
+    }
+    /* 未初始化时按需拉起（识别/拍照路径）；释放统一走 preview(false) 或 deinit() */
+    if (!s_ready) {
+        const esp_err_t ierr = cam_service_init();
+        if (ierr != ESP_OK) {
+            return ierr;
+        }
     }
 
     esp_err_t err = cam_dvp_capture(timeout_ms);

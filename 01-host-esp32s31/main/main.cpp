@@ -1147,19 +1147,18 @@ extern "C" void app_main(void) {
     recog_init(&g_recog);
 
     /*
-     * 5b) 摄像头（提示词16：OV2640/OV5640 走 P1 外露排针 + PID 自适应）
-     *     失败只降级识别功能，绝不影响保护链（铁律）。
+     * 5b) 摄像头**不在开机初始化**（2026-12-21 改为按需）
+     *
+     * 原实现开机就 cam_service_init()：先申请 614400 B 帧缓冲（带 MALLOC_CAP_DMA，
+     * 会挤内部 DMA 保留池）再建 DVP，模组没插也白占内存。
+     * 现在：
+     *   · cam_dvp_init() 先复位 + SCCB 读 PID，确认在线、配好寄存器后才申请帧缓冲，
+     *     且优先"只要 PSRAM"，用 esp_ptr_dma_capable() 复核后才退回 DMA 池；
+     *   · 只有进入识别/预览（HalCameraPreview(1) / 抓帧）才初始化；
+     *   · 状态离开 RECOG 时由 app_tick 关预览，cam_service 立即释放 DVP/SCCB 与帧缓冲。
+     * 相机故障只降级识别功能，绝不影响保护链（铁律不变）。
      */
-    {
-        esp_err_t cerr = cam_service_init();
-        if (cerr == ESP_OK) {
-            ESP_LOGI(kTag, "camera service init OK (%s)", cam_service_name());
-        } else {
-            ESP_LOGW(kTag, "camera unavailable (%s) -> recognition degraded, "
-                           "thermal protection chain UNAFFECTED",
-                     esp_err_to_name(cerr));
-        }
-    }
+    ESP_LOGI(kTag, "camera is on-demand (init on recognize/preview, released on exit)");
 
     /* 6) 链路（USART1 IO38/IO13 ↔ F103 PA10/PA9） */
     esp_err_t err = Link().Initialize();

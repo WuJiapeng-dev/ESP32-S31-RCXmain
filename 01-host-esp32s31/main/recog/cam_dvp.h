@@ -36,6 +36,10 @@ extern "C" {
 #define CAM_DVP_BYTES_PER_PX   2      /* RGB565 */
 #define CAM_DVP_FRAME_BYTES    (CAM_DVP_H_RES * CAM_DVP_V_RES * CAM_DVP_BYTES_PER_PX)
 
+/* 降采样输出尺寸（§11.1 0x05 可见光帧 160×120，与 cam_service.h 的 CAM_VISIBLE_* 一致） */
+#define CAM_DVP_OUT_W          160
+#define CAM_DVP_OUT_H          120
+
 /* PID */
 #define CAM_PID_OV2640         0x2640U
 #define CAM_PID_OV5640         0x5640U

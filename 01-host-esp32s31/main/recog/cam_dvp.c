@@ -27,6 +27,7 @@
 #include "esp_cam_ctlr_dvp.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_memory_utils.h"   /* esp_ptr_dma_capable() */
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -268,13 +269,13 @@ esp_err_t cam_dvp_init(void)
         return ESP_ERR_NOT_SUPPORTED;
     }
 
-    /* 1. 帧缓冲（PSRAM）*/
-    s_frame_buf = (uint16_t *)heap_caps_malloc(CAM_DVP_FRAME_BYTES,
-                                               MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA);
-    if (s_frame_buf == NULL) {
-        ESP_LOGE(kTag, "frame buffer alloc failed (%d bytes)", CAM_DVP_FRAME_BYTES);
-        return ESP_ERR_NO_MEM;
-    }
+    /*
+     * 1. 帧缓冲**不在这里分配**（2026-12-21 改）
+     *
+     * 原实现开机第一步就申请 614400 B 帧缓冲，摄像头没插时白占 PSRAM，
+     * 且带 MALLOC_CAP_DMA 会优先从内部 DMA 保留池里切，挤占 TLS/WiFi 的内部 RAM。
+     * 现在先复位 + SCCB 探测 PID，确认模组在线并配好寄存器后才分配（见第 4.5 步）。
+     */
 
     /*
      * 2. 传感器 RESET 脉冲（板载 DVP 座：RESET = IO60）
@@ -342,6 +343,38 @@ esp_err_t cam_dvp_init(void)
         if (err != ESP_OK) {
             goto fail;
         }
+    }
+
+    /*
+     * 4.5 帧缓冲（确认模组在线后才申请，2026-12-21 改）
+     *
+     * 【分配策略】优先"只要 PSRAM"，不再无条件带 MALLOC_CAP_DMA：
+     *   带 DMA 标志时 heap_caps 可能从内部 DMA 保留池切内存，挤占 TLS/WiFi。
+     *   但 DVP/LCD_CAM 的 DMA 必须能访问该地址，因此分配后用
+     *   esp_ptr_dma_capable() 复核；PSRAM 不满足时再退回
+     *   SPIRAM|DMA，最后才退到内部 DMA（并打日志，便于定位）。
+     */
+    s_frame_buf = (uint16_t *)heap_caps_malloc(CAM_DVP_FRAME_BYTES, MALLOC_CAP_SPIRAM);
+    if (s_frame_buf != NULL && !esp_ptr_dma_capable(s_frame_buf)) {
+        ESP_LOGW(kTag, "PSRAM frame buffer not DMA-capable -> retry with SPIRAM|DMA");
+        heap_caps_free(s_frame_buf);
+        s_frame_buf = NULL;
+    }
+    if (s_frame_buf == NULL) {
+        s_frame_buf = (uint16_t *)heap_caps_malloc(CAM_DVP_FRAME_BYTES,
+                                                   MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA);
+    }
+    if (s_frame_buf == NULL) {
+        s_frame_buf = (uint16_t *)heap_caps_malloc(CAM_DVP_FRAME_BYTES, MALLOC_CAP_DMA);
+        if (s_frame_buf != NULL) {
+            ESP_LOGW(kTag, "frame buffer fell back to INTERNAL DMA RAM (%d B)",
+                     CAM_DVP_FRAME_BYTES);
+        }
+    }
+    if (s_frame_buf == NULL) {
+        ESP_LOGE(kTag, "frame buffer alloc failed (%d bytes)", CAM_DVP_FRAME_BYTES);
+        err = ESP_ERR_NO_MEM;
+        goto fail;
     }
 
     /* 5. DVP 控制器 */
@@ -432,12 +465,16 @@ esp_err_t cam_dvp_downsample_160x120(uint16_t *out)
     if (out == NULL || s_frame_buf == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
-    /* 640×480 → 160×120：每 4×4 块取中心像素（快，且不引入额外缓冲） */
-    for (int y = 0; y < 120; ++y) {
-        for (int x = 0; x < 160; ++x) {
-            int sx = x * 4 + 2;
-            int sy = y * 4 + 2;
-            out[y * 160 + x] = s_frame_buf[sy * CAM_DVP_H_RES + sx];
+    /*
+     * 采集分辨率 → 160×120：按实际分辨率取块中心像素（不引入额外缓冲）。
+     * 640×480 时等价于原来的"每 4×4 块取中心"；把 CAM_DVP_H_RES/V_RES 改成
+     * 320×240 或 160×120 时无需改这里。
+     */
+    for (int y = 0; y < CAM_DVP_OUT_H; ++y) {
+        const int sy = (int)(((y * 2 + 1) * (int)CAM_DVP_V_RES) / (2 * CAM_DVP_OUT_H));
+        for (int x = 0; x < CAM_DVP_OUT_W; ++x) {
+            const int sx = (int)(((x * 2 + 1) * (int)CAM_DVP_H_RES) / (2 * CAM_DVP_OUT_W));
+            out[y * CAM_DVP_OUT_W + x] = s_frame_buf[sy * CAM_DVP_H_RES + sx];
         }
     }
     return ESP_OK;

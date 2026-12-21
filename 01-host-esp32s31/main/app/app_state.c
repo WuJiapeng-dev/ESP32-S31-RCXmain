@@ -89,8 +89,12 @@ static void do_display(uint8_t mode, const char *l1, const char *l2)
     }
 }
 
+/* 摄像头预览是否被本层打开：离开 RECOG 时据此释放相机（按需占用 PSRAM） */
+static bool s_cam_preview_on = false;
+
 static void do_camera_preview(uint8_t on)
 {
+    s_cam_preview_on = (on != 0U);
     if (g_hal_set && g_hal.camera_preview) {
         g_hal.camera_preview(on);
     }
@@ -557,6 +561,7 @@ void app_on_confirm(app_ctx_t *ctx, uint32_t now_ms)
             do_display(DISP_MODE_IDLE, "SHUTDOWN", "");
         } else if (p == PENDING_RECOG) {
             app_transition(ctx, LINK_STATE_RECOG, now_ms);
+            do_camera_preview(1U);   /* 再次识别同样按需拉起相机 */
             do_recog_request();
         }
     }
@@ -893,5 +898,14 @@ void app_tick(app_ctx_t *ctx, uint32_t now_ms)
             ctx->pending_start_ms = 0U;
             app_on_voice_confirm_timeout(ctx, now_ms);
         }
+    }
+
+    /*
+     * 摄像头按需释放（2026-12-21）：相机只在识别/预览（RECOG）期间占用。
+     * 状态一旦离开 RECOG（识别失败降级、报警、断电、复位等），立即关预览，
+     * HAL 侧 cam_service 会释放 DVP/SCCB 与帧缓冲，不再长期占着 PSRAM。
+     */
+    if (s_cam_preview_on && ctx->state != LINK_STATE_RECOG) {
+        do_camera_preview(0U);
     }
 }
