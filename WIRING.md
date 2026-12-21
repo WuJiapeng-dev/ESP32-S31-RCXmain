@@ -75,8 +75,8 @@
 | --- | --- | --- |
 | PA8 | PWMA | TIM1_CH1，20 kHz |
 | PA11 | PWMB | TIM1_CH4 |
-| PB13 / PB14 | AIN1 / AIN2 | 左轮方向 |
-| PB12 / PB15 | BIN1 / BIN2 | 右轮方向 |
+| PA3 / PA6 | AIN1 / AIN2 | 左轮方向（2026-12-21 由 PB13/PB14 迁出） |
+| PB8 / PB9 | BIN1 / BIN2 | 右轮方向（2026-12-21 由 PB12/PB15 迁出） |
 | 3.3V | STBY | 直连，不受 MCU 控制 |
 | — | VM | **经负载开关**接 SYS_5V（不是直连 5V！） |
 
@@ -157,7 +157,7 @@
 | --- | --- | --- |
 | USART1 | PA9=TX→IO13、PA10=RX←IO38 | 4.5Mbps 8N1+DMA；>20cm 降 3Mbps |
 | ILI9341 SPI1 | PA5=SCK、PA7=SDI、PA1=CS、PA2=DC、PA0=RES、PA4=LED | SDO 不接；VCC=3.3V 禁 5V |
-| TB6612 | PA8=PWMA、PA11=PWMB、PB13=AIN1、PB14=AIN2、PB12=BIN1、PB15=BIN2、STBY=3.3V | VM=SYS_5V 经负载开关 |
+| TB6612 | PA8=PWMA、PA11=PWMB、PA3=AIN1、PA6=AIN2、PB8=BIN1、PB9=BIN2、STBY=3.3V | VM=SYS_5V 经负载开关；方向脚 2026-12-21 让位 SPI2 从机 |
 | 备用键 / 急停键 | PB0 / PB1 | 6×6 轻触对地+100nF，内部上拉 |
 | 继电器 IN | PB5 | 低电平吸合 |
 | 负载开关 EN | PB6 | 高=通 |
@@ -228,7 +228,7 @@
 | ILI9341 CS / DC / RES / LED | PA1 / PA2 / PA0 / PA4 | LCD 同名 | CS 低有效；DC 0=命令；LED 高=亮 |
 | ILI9341 VCC | 3.3V | LCD VCC | **禁接 5V** |
 | TB6612 PWMA / PWMB | PA8 / PA11 | PWMA / PWMB | TIM1_CH1/CH4，20 kHz |
-| TB6612 AIN1/AIN2、BIN1/BIN2 | PB13/PB14、PB12/PB15 | 同名 | 左/右轮方向 |
+| TB6612 AIN1/AIN2、BIN1/BIN2 | PA3/PA6、PB8/PB9 | 同名 | 左/右轮方向（2026-12-21 由 PB13/PB14、PB12/PB15 迁出） |
 | TB6612 STBY | 3.3V 直连 | STBY | 不受 MCU 控制 |
 | TB6612 VM | SYS_5V 经负载开关 | VM | 由 PB6 控制通断 |
 | 备用键 / 急停键 | PB0 / PB1 | — | 内部上拉，对地，100 nF；急停最高优先级 |
@@ -237,7 +237,7 @@
 | 到站传感器 | PB7 | — | 一期预留不装 |
 | SWD | PA13 / PA14 | SWDIO / SWCLK | 下载调试 |
 
-- **重要差异（相对参考工程）**：参考工程 `S31-main1` 把 LCD 的 CS/DC/RST/BL 放在 **PB12–PB15**，与 §17 的 TB6612 引脚（PB12/PB13/PB14/PB15）**冲突**。本项目一律以 §17 为准，参考实现只借鉴代码思路。
+- **重要差异（相对参考工程）**：参考工程 `S31-main1` 把 LCD 的 CS/DC/RST/BL 放在 **PB12–PB15**，与本项目 TB6612 方向脚的**旧落值**（PB12/PB13/PB14/PB15）冲突。**该冲突已于 2026-12-21 解除**：TB6612 方向脚迁到 PA3/PA6/PB8/PB9，PB12/13/15 专供 SPI2 从机（热像行流显示）。本项目一律以 §17 为准，参考实现只借鉴代码思路。
 - 内存预算（实测 armlink + fromelf）：ROM 16,892 B（占 128 KB 的 13 %）；RAM RW 124 B + ZI 15,084 B ≈ 14.8 KB（占 20 KB 的 74 %，余 ≈5.4 KB）。
 - 构建：`09-build/build_f103.ps1`（armcc + armasm + armlink，含 StdPeriph 库与 startup）。
 - 代码文件头引脚注释：`User/board_pins.h`、`User/display/display.h/.c`、`User/motion/motion.h/.c`、`User/key/key.h/.c`、`User/protect/protect.h/.c`、`User/main.c`。
