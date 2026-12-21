@@ -578,12 +578,19 @@ static const char *www_content_type(const char *path)
 
 static esp_err_t www_file_handler(httpd_req_t *req)
 {
+    /*
+     * req->uri 带 query string（例如 /src/app.js?v=2），而路由匹配只用 path。
+     * 这里必须自己截断到 '?'，否则带参数的请求会拼出错误路径而 404。
+     */
     const char *uri = req->uri;
-    const bool is_root = (strcmp(uri, "/") == 0);
+    const char *q = strchr(uri, '?');
+    const size_t path_len = (q != NULL) ? (size_t)(q - uri) : strlen(uri);
+    const bool is_root = (path_len == 1U && uri[0] == '/');
     char path[WWW_MAX_PATH];
 
-    /* 拒绝路径穿越 */
-    if (strstr(uri, "..") != NULL) {
+    /* 拒绝路径穿越（含 URL 编码形式） */
+    if (strstr(uri, "..") != NULL || strstr(uri, "%2e") != NULL ||
+        strstr(uri, "%2E") != NULL) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad path");
         return ESP_FAIL;
     }
@@ -595,8 +602,10 @@ static esp_err_t www_file_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    const int n = snprintf(path, sizeof(path), WWW_BASE_PATH "%s",
-                           is_root ? "/index.html" : uri);
+    const int n = is_root
+                      ? snprintf(path, sizeof(path), WWW_BASE_PATH "/index.html")
+                      : snprintf(path, sizeof(path), WWW_BASE_PATH "%.*s",
+                                 (int)path_len, uri);
     if (n <= 0 || (size_t)n >= sizeof(path)) {
         httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "path too long");
         return ESP_FAIL;
