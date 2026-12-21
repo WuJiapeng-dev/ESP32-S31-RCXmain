@@ -7,7 +7,7 @@
  * 【引脚落值（§17 摘要，完整见 board_pins.h）】
  *   USART1 PA9/PA10 ↔ S31 IO13/IO38
  *   ILI9341 PA5=SCK PA7=SDI PA1=CS PA2=DC PA0=RES PA4=LED
- *   TB6612 PA8=PWMA PA11=PWMB PB13=AIN1 PB14=AIN2 PB12=BIN1 PB15=BIN2 STBY=3.3V
+ *   TB6612 PA8=PWMA PA11=PWMB PA3=AIN1 PA6=AIN2 PB8=BIN1 PB9=BIN2 STBY=3.3V
  *   备用键 PB0、急停键 PB1；继电器 PB5（低吸合）、负载开关 PB6（高=通）、到站 PB7
  *
  * 【主流程】每 5 ms：link_poll → 收帧解析/回 ack → key_poll → 显示刷新（限帧率）

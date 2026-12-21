@@ -30,7 +30,8 @@
  * 【引脚落值（§17 摘要，完整见 board_pins.h）】
  *   USART1: PA9=TX → S31 IO13 ；PA10=RX ← S31 IO38（10K 上拉在 S31 侧）
  *   ILI9341: PA5=SCK PA7=SDI PA1=CS PA2=DC PA0=RES PA4=LED（SDO 不接，VCC=3.3V）
- *   TB6612 : PA8=PWMA PA11=PWMB PB13=AIN1 PB14=AIN2 PB12=BIN1 PB15=BIN2 STBY=3.3V
+ *   TB6612 : PA8=PWMA PA11=PWMB PA3=AIN1 PA6=AIN2 PB8=BIN1 PB9=BIN2 STBY=3.3V
+ *            （2026-12-21：方向脚由 PB13/PB14/PB12/PB15 迁出，让位 SPI2 从机）
  *   备用键 : PB0（内部上拉，对地，100nF 消抖）
  *   急停键 : PB1（同上，软件锁存急停态）
  *   继电器 : PB5（IN，低电平吸合）

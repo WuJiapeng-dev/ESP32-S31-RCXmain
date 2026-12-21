@@ -35,8 +35,8 @@
 | ILI9341 VCC | 3.3V | LCD VCC | **禁接 5V** |
 | TB6612 PWMA | **PA8** | PWMA | TIM1_CH1，20 kHz |
 | TB6612 PWMB | **PA11** | PWMB | TIM1_CH4，20 kHz |
-| TB6612 AIN1 / AIN2 | **PB13 / PB14** | AIN1 / AIN2 | 左轮方向 |
-| TB6612 BIN1 / BIN2 | **PB12 / PB15** | BIN1 / BIN2 | 右轮方向 |
+| TB6612 AIN1 / AIN2 | **PA3 / PA6** | AIN1 / AIN2 | 左轮方向（2026-12-21 由 PB13/PB14 迁出） |
+| TB6612 BIN1 / BIN2 | **PB8 / PB9** | BIN1 / BIN2 | 右轮方向（2026-12-21 由 PB12/PB15 迁出） |
 | TB6612 STBY | 3.3V | STBY | 直连，不受 MCU 控制 |
 | TB6612 VM | SYS_5V 经负载开关 | VM | 由 PB6 控制通断 |
 | 备用键 | **PB0** | — | 内部上拉，对地，100 nF；短按切换继电器 / 长按 ≥2 s 清锁定 |
@@ -47,8 +47,9 @@
 | SWD | PA13 / PA14 | SWDIO / SWCLK | 下载调试 |
 
 > **偏差说明**：参考工程 `S31-main1` 的 STM32 侧把 LCD 的 CS/DC/RST/BL 放在 **PB12–PB15**，
-> 而 §17 把 PB12/PB13/PB14/PB15 分配给 TB6612。**本实现一律以 §17 为准**（CS=PA1、DC=PA2、RES=PA0、LED=PA4），
-> 参考实现仅借鉴代码思路，引脚不得沿用。
+> 而本项目曾把 PB12/PB13/PB14/PB15 分配给 TB6612，**两者冲突**。**该冲突已于 2026-12-21 解除**：
+> TB6612 方向脚迁到 PA3/PA6/PB8/PB9，PB12/13/15 专供 SPI2 从机（热像行流显示）。
+> ILI9341 仍以 §17 为准（CS=PA1、DC=PA2、RES=PA0、LED=PA4），参考实现仅借鉴代码思路，引脚不得沿用。
 
 ## 3. 验收对照（大纲 §7）
 

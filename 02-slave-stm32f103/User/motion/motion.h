@@ -6,7 +6,8 @@
  *
  * 【引脚落值（§17）】
  *   PA8=PWMA(TIM1_CH1)、PA11=PWMB(TIM1_CH4)
- *   PB13=AIN1、PB14=AIN2、PB12=BIN1、PB15=BIN2
+ *   PA3=AIN1、PA6=AIN2、PB8=BIN1、PB9=BIN2
+ *   （2026-12-21：方向脚由 PB13/PB14/PB12/PB15 迁出，让位 SPI2 从机）
  *   STBY=3.3V（§17，直连，不受 MCU 控制）
  *   VM = SYS_5V 经负载开关（F103 PB6，模块 05 管理）
  *

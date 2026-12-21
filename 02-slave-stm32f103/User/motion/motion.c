@@ -5,7 +5,8 @@
  * 契约：motion.h / board_pins.h / config.h
  *
  * 【引脚落值（§17）】PA8=PWMA(TIM1_CH1)、PA11=PWMB(TIM1_CH4)、
- *   PB13=AIN1、PB14=AIN2、PB12=BIN1、PB15=BIN2；STBY=3.3V 直连
+ *   PA3=AIN1、PA6=AIN2、PB8=BIN1、PB9=BIN2；STBY=3.3V 直连
+ *   （2026-12-21：方向脚由 PB13/PB14/PB12/PB15 迁出，让位 SPI2 从机）
  *
  * 【关键契约】cmd4 前进/5 后退/6 左转/7 右转/8 停止/9 速度；差速转向；
  *   驱动电源经负载开关（PB6），报警或"关闭移动"时强制禁止（§3.5）
@@ -96,12 +97,16 @@ void motion_init(void)
     gpio.GPIO_Pin = MOTOR_PWMB_PIN;
     GPIO_Init(MOTOR_PWMB_PORT, &gpio);
 
-    /* 方向脚 */
+    /* 方向脚：AIN 在 GPIOA（PA3/PA6），BIN 在 GPIOB（PB8/PB9）
+     * 2026-12-21：方向脚已从 PB12/13/14/15 迁出，避免与 SPI2 从机冲突 */
     gpio.GPIO_Mode = GPIO_Mode_Out_PP;
-    gpio.GPIO_Pin = MOTOR_AIN1_PIN | MOTOR_AIN2_PIN | MOTOR_BIN1_PIN | MOTOR_BIN2_PIN;
-    GPIO_Init(GPIOB, &gpio);
+    gpio.GPIO_Pin = MOTOR_AIN1_PIN | MOTOR_AIN2_PIN;
+    GPIO_Init(MOTOR_AIN1_PORT, &gpio);
+    gpio.GPIO_Pin = MOTOR_BIN1_PIN | MOTOR_BIN2_PIN;
+    GPIO_Init(MOTOR_BIN1_PORT, &gpio);
     /* 上电即滑行（IN=0,0），占空比 0 */
-    GPIO_ResetBits(GPIOB, MOTOR_AIN1_PIN | MOTOR_AIN2_PIN | MOTOR_BIN1_PIN | MOTOR_BIN2_PIN);
+    GPIO_ResetBits(MOTOR_AIN1_PORT, MOTOR_AIN1_PIN | MOTOR_AIN2_PIN);
+    GPIO_ResetBits(MOTOR_BIN1_PORT, MOTOR_BIN1_PIN | MOTOR_BIN2_PIN);
 
     /* TIM1：20 kHz PWM */
     TIM_TimeBaseStructInit(&tb);

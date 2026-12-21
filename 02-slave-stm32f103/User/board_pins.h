@@ -8,7 +8,8 @@
  * 【本模块引脚落值（§17，逐条）】
  *   USART1  : PA9=TX → S31 IO13(UART1_RX)；PA10=RX ← S31 IO38(UART1_TX)
  *   ILI9341 : PA5=SCK、PA7=SDI、PA1=CS、PA2=DC、PA0=RES、PA4=LED（SDO 不接；VCC=3.3V 禁 5V）
- *   TB6612  : PA8=PWMA、PA11=PWMB、PB13=AIN1、PB14=AIN2、PB12=BIN1、PB15=BIN2、STBY=3.3V
+ *   TB6612  : PA8=PWMA、PA11=PWMB、PA3=AIN1、PA6=AIN2、PB8=BIN1、PB9=BIN2、STBY=3.3V
+ *             （2026-12-21：方向脚由 PB13/PB14/PB12/PB15 迁出，让位给 SPI2 从机 PB12/13/15）
  *   备用键  : PB0（内部上拉，对地 6×6 轻触 + 100nF）
  *   急停键  : PB1（内部上拉，对地 6×6 轻触 + 100nF，软件锁存）
  *   继电器  : PB5（IN，低电平吸合）
@@ -74,14 +75,14 @@
 #define MOTOR_PWMA_PIN        GPIO_Pin_8         /* PA8  TIM1_CH1 */
 #define MOTOR_PWMB_PORT       GPIOA
 #define MOTOR_PWMB_PIN        GPIO_Pin_11        /* PA11 TIM1_CH4 */
-#define MOTOR_AIN1_PORT       GPIOB
-#define MOTOR_AIN1_PIN        GPIO_Pin_13        /* PB13 */
-#define MOTOR_AIN2_PORT       GPIOB
-#define MOTOR_AIN2_PIN        GPIO_Pin_14        /* PB14 */
+#define MOTOR_AIN1_PORT       GPIOA
+#define MOTOR_AIN1_PIN        GPIO_Pin_3         /* PA3（原 PB13，2026-12-21 让位 SPI2_SCK） */
+#define MOTOR_AIN2_PORT       GPIOA
+#define MOTOR_AIN2_PIN        GPIO_Pin_6         /* PA6（原 PB14，2026-12-21 让位 SPI2_MISO） */
 #define MOTOR_BIN1_PORT       GPIOB
-#define MOTOR_BIN1_PIN        GPIO_Pin_12        /* PB12 */
+#define MOTOR_BIN1_PIN        GPIO_Pin_8         /* PB8（原 PB12，2026-12-21 让位 SPI2_NSS） */
 #define MOTOR_BIN2_PORT       GPIOB
-#define MOTOR_BIN2_PIN        GPIO_Pin_15        /* PB15 */
+#define MOTOR_BIN2_PIN        GPIO_Pin_9         /* PB9（原 PB15，2026-12-21 让位 SPI2_MOSI） */
 /* STBY 直接接 3.3V（§17），不受 MCU 控制 */
 
 /* ===================================================================== */
