@@ -26,6 +26,7 @@ void judge_default_config(judge_config_t *cfg)
     }
     cfg->thr_warn_c = JUDGE_THR_WARN_C;              /* 70.0（§3.3） */
     cfg->thr_cut_c = JUDGE_THR_CUT_C;                /* 90.0（§3.3） */
+    cfg->hysteresis_c = JUDGE_HYST_C;                /* 5.0：回落后才解除两档保护 */
     cfg->warn_duration_ms = JUDGE_THR_WARN_MS;       /* 3000（§3.3） */
     cfg->cut_consecutive = JUDGE_THR_CUT_FRAMES;     /* 2（§3.3） */
     cfg->bbox_expand_px = MATCH_BBOX_EXPAND_PX;      /* 2（§11.3） */
@@ -57,6 +58,28 @@ void judge_ack_cut(judge_state_t *st)
     st->warn_active = 0U;
     st->warn_start_ms = 0U;
     st->spike_count = 0U;
+}
+
+/* ===================================================================== */
+/* 两档保护的回差解除（2026-12-21 新增）                                  */
+/*   报警档：70 ℃ 只报警不断电，回落到 thr_warn − 回差才解除              */
+/*   断电档：90 ℃ / 损坏档 断电并锁定，回落到 thr_cut − 回差才解除        */
+/*   底层闩锁与通信仍用仓库 B 的实现，这里只提供"是否已回落"的判据        */
+/* ===================================================================== */
+bool judge_warn_cleared(const judge_state_t *st, float t_max)
+{
+    if (!st) {
+        return false;
+    }
+    return t_max <= (st->cfg.thr_warn_c - st->cfg.hysteresis_c);
+}
+
+bool judge_cut_cleared(const judge_state_t *st, float t_max)
+{
+    if (!st) {
+        return false;
+    }
+    return t_max <= (st->cfg.thr_cut_c - st->cfg.hysteresis_c);
 }
 
 void judge_set_config(judge_state_t *st, const judge_config_t *cfg)

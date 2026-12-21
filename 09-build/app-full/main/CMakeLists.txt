@@ -61,6 +61,11 @@ idf_component_register(
         esp_hal_cam
         esp_timer
         nvs_flash
+        spiffs
         esp_codec_dev
         esp_driver_usb_serial_jtag
 )
+
+# 网页资源打包进 SPIFFS 分区（partitions.csv 里的 "spiffs"）：
+# 源目录 09-build/app-full/web（index.html + src/*.js），随 idf.py flash 一起烧录。
+spiffs_create_partition_image(spiffs "${CMAKE_CURRENT_LIST_DIR}/../web" FLASH_IN_PROJECT)

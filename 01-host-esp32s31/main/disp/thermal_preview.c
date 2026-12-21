@@ -172,6 +172,9 @@ static uint32_t s_fpa_raw = 25000;
 static bool     s_temp_ready;
 static uint16_t s_ffc_ref_mean;
 
+/* 外部按需 FFC 请求标志（状态机进入 WAIT_ARM 时置位，取流任务在下一帧消费） */
+static volatile bool s_ffc_request = false;
+
 /* 极值点 */
 typedef struct {
     int      x, y;
@@ -1135,6 +1138,15 @@ static void th_on_frame(th_ctx_t *ctx)
         if ((now - ctx->last_ffc_tick) >= pdMS_TO_TICKS(FFC_INTERVAL_MS)) {
             ctx->last_ffc_tick = now;
             xEventGroupSetBits(ctx->events, EV_FFC_CLOSE);
+        } else if (s_ffc_request) {
+            /*
+             * 外部按需触发（状态机进入 WAIT_ARM 时调用 thermal_request_ffc()）：
+             * 立即做一次 FFC，并把 30 s 周期重新计时，避免紧接着又触发一次。
+             */
+            s_ffc_request = false;
+            ctx->last_ffc_tick = now;
+            ESP_LOGI(TAG, "按需 FFC（状态机请求）");
+            xEventGroupSetBits(ctx->events, EV_FFC_CLOSE);
         }
     }
 
@@ -1157,6 +1169,11 @@ static void th_on_frame(th_ctx_t *ctx)
  */
 static portMUX_TYPE s_spot_mux = portMUX_INITIALIZER_UNLOCKED;
 static thermal_hotspot_t s_spot_snapshot;
+
+void thermal_request_ffc(void)
+{
+    s_ffc_request = true;
+}
 
 void thermal_get_hotspot(thermal_hotspot_t *out)
 {

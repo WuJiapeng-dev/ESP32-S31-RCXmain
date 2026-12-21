@@ -55,6 +55,15 @@ bool thermal_copy_index(uint8_t *out, uint32_t out_cap);
 uint16_t thermal_image_w(void);
 uint16_t thermal_image_h(void);
 
+/**
+ * @brief 请求立即做一次 FFC（快门校正）
+ *
+ * 开机 FFC 与每 30 s 周期 FFC 由模块内部自动完成；本接口供状态机在
+ * 进入 WAIT_ARM（即将给被测板上电）时主动再校一次，调用后由取流任务
+ * 在下一帧消费，并重置 30 s 周期计时。FFC 未完成前调用不会生效。
+ */
+void thermal_request_ffc(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -9,6 +9,7 @@
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
+#include "esp_spiffs.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -529,6 +530,102 @@ static esp_err_t index_handler(httpd_req_t *req)
 }
 
 /* ------------------------------------------------------------------ */
+/* SPIFFS 静态资源（网页包，2026-12-21）                                */
+/*   网页资源打包进 SPIFFS 分区，设备自己提供完整页面；                  */
+/*   SPIFFS 未挂载或文件缺失时，首页回退到上面的内置精简页，其余 404。  */
+/* ------------------------------------------------------------------ */
+#define WWW_BASE_PATH   "/www"
+#define WWW_MAX_PATH    160
+
+static bool s_www_ok = false;
+
+static void www_mount(void)
+{
+    esp_vfs_spiffs_conf_t conf = {
+        .base_path = WWW_BASE_PATH,
+        .partition_label = "spiffs",
+        .max_files = 4,
+        .format_if_mount_failed = false,
+    };
+    const esp_err_t err = esp_vfs_spiffs_register(&conf);
+    if (err != ESP_OK) {
+        ESP_LOGW(kTag, "SPIFFS mount failed (%s) -> 回退内置首页", esp_err_to_name(err));
+        s_www_ok = false;
+        return;
+    }
+    size_t total = 0;
+    size_t used = 0;
+    if (esp_spiffs_info(NULL, &total, &used) == ESP_OK) {
+        ESP_LOGI(kTag, "SPIFFS mounted: %u/%u B used", (unsigned)used, (unsigned)total);
+    }
+    s_www_ok = true;
+}
+
+static const char *www_content_type(const char *path)
+{
+    const char *dot = strrchr(path, '.');
+    if (dot == NULL) {
+        return "application/octet-stream";
+    }
+    if (strcmp(dot, ".html") == 0) { return "text/html; charset=utf-8"; }
+    if (strcmp(dot, ".js") == 0)   { return "application/javascript; charset=utf-8"; }
+    if (strcmp(dot, ".css") == 0)  { return "text/css; charset=utf-8"; }
+    if (strcmp(dot, ".json") == 0) { return "application/json; charset=utf-8"; }
+    if (strcmp(dot, ".png") == 0)  { return "image/png"; }
+    if (strcmp(dot, ".ico") == 0)  { return "image/x-icon"; }
+    return "application/octet-stream";
+}
+
+static esp_err_t www_file_handler(httpd_req_t *req)
+{
+    const char *uri = req->uri;
+    const bool is_root = (strcmp(uri, "/") == 0);
+    char path[WWW_MAX_PATH];
+
+    /* 拒绝路径穿越 */
+    if (strstr(uri, "..") != NULL) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad path");
+        return ESP_FAIL;
+    }
+    if (!s_www_ok) {
+        if (is_root) {
+            return index_handler(req);
+        }
+        httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "not found");
+        return ESP_FAIL;
+    }
+
+    const int n = snprintf(path, sizeof(path), WWW_BASE_PATH "%s",
+                           is_root ? "/index.html" : uri);
+    if (n <= 0 || (size_t)n >= sizeof(path)) {
+        httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "path too long");
+        return ESP_FAIL;
+    }
+
+    FILE *fp = fopen(path, "rb");
+    if (fp == NULL) {
+        if (is_root) {
+            return index_handler(req);   /* SPIFFS 里没有首页 → 内置页兜底 */
+        }
+        httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "not found");
+        return ESP_FAIL;
+    }
+
+    httpd_resp_set_type(req, www_content_type(path));
+    char buf[512];
+    size_t got;
+    while ((got = fread(buf, 1, sizeof(buf), fp)) > 0) {
+        if (httpd_resp_send_chunk(req, buf, got) != ESP_OK) {
+            fclose(fp);
+            (void)httpd_resp_sendstr_chunk(req, NULL);
+            return ESP_FAIL;
+        }
+    }
+    fclose(fp);
+    return httpd_resp_sendstr_chunk(req, NULL);
+}
+
+/* ------------------------------------------------------------------ */
 /* 推送任务                                                            */
 /* ------------------------------------------------------------------ */
 static void push_task(void *)
@@ -574,6 +671,9 @@ bool ws_server_start(uint16_t port)
         return false;
     }
 
+    /* 网页资源分区（失败只回退内置首页，不影响命令/状态通道） */
+    www_mount();
+
     /* 发送互斥锁：串行化所有 WS 发送（修 socket FD invalid） */
     if (s_tx_mux == NULL) {
         s_tx_mux = xSemaphoreCreateMutex();
@@ -583,27 +683,33 @@ bool ws_server_start(uint16_t port)
     cfg.server_port = port;
     cfg.max_open_sockets = 4;
     cfg.lru_purge_enable = true;
+    cfg.uri_match_fn = httpd_uri_match_wildcard;   /* 通配匹配：静态资源路径都能命中 */
 
     if (httpd_start(&s_server, &cfg) != ESP_OK) {
         ESP_LOGE(kTag, "httpd_start failed (port %u)", (unsigned)port);
         return false;
     }
 
-    httpd_uri_t uri_index = {
-        .uri = "/", .method = HTTP_GET, .handler = index_handler, .user_ctx = NULL};
     httpd_uri_t uri_ws = {
         .uri = "/ws", .method = HTTP_GET, .handler = ws_handler, .user_ctx = NULL,
         .is_websocket = true};
+    httpd_uri_t uri_www = {
+        .uri = "/*", .method = HTTP_GET, .handler = www_file_handler, .user_ctx = NULL};
 
-    (void)httpd_register_uri_handler(s_server, &uri_index);
+    /* 注册顺序即匹配顺序：/ws 必须先于通配符 */
     if (httpd_register_uri_handler(s_server, &uri_ws) != ESP_OK) {
         ESP_LOGE(kTag, "register /ws failed");
+        return false;
+    }
+    if (httpd_register_uri_handler(s_server, &uri_www) != ESP_OK) {
+        ESP_LOGE(kTag, "register /* failed");
         return false;
     }
 
     (void)xTaskCreate(push_task, "ws_push", 4096, NULL, 3, NULL);
 
-    ESP_LOGI(kTag, "HTTP+WS server on port %u : /  and  /ws", (unsigned)port);
+    ESP_LOGI(kTag, "HTTP+WS server on port %u : /ws + static %s", (unsigned)port,
+             s_www_ok ? WWW_BASE_PATH " (SPIFFS)" : "(builtin page only)");
     return true;
 }
 

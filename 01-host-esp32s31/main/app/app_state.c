@@ -150,6 +150,8 @@ static void do_f103_reinit(void)
 #define TXT_MAP_SAVED        "\xe5\x85\x83\xe4\xbb\xb6\xe5\x9c\xb0\xe5\x9b\xbe\xe5\xb7\xb2\xe4\xbf\x9d\xe5\xad\x98" /* 元件地图已保存 */
 #define TXT_AREA_ONLY        "\xe4\xbb\x85\xe5\x8c\xba\xe5\x9f\x9f\xe5\x91\x8a\xe8\xad\xa6\xe6\x97\xa0\xe6\xb3\x95\xe5\xae\x9a\xe4\xbd\x8d\xe5\x85\x83\xe5\x99\xa8\xe4\xbb\xb6" /* 仅区域告警无法定位元器件 */
 #define TXT_RECEIVED         "\xe6\x94\xb6\xe5\x88\xb0\xef\xbc\x8c\xe6\x89\xa7\xe8\xa1\x8c"        /* 收到，执行 */
+#define TXT_COOLED           "\xe6\xb8\xa9\xe5\xba\xa6\xe5\xb7\xb2\xe5\x9b\x9e\xe8\x90\xbd\xef\xbc\x8c\xe6\x81\xa2\xe5\xa4\x8d\xe7\x9b\x91\xe6\xb5\x8b" /* 温度已回落，恢复监测 */
+#define TXT_UNLOCKED         "\xe6\xb8\xa9\xe5\xba\xa6\xe5\xb7\xb2\xe5\x9b\x9e\xe8\x90\xbd\xef\xbc\x8c\xe9\x94\x81\xe5\xae\x9a\xe5\xb7\xb2\xe8\xa7\xa3\xe9\x99\xa4" /* 温度已回落，锁定已解除 */
 
 /* ===================================================================== */
 /* 事件队列（§11.8）                                                      */
@@ -498,6 +500,38 @@ void app_on_cutoff(app_ctx_t *ctx, const evt_cutoff_t *c, uint32_t now_ms)
     do_snapshot(1U);   /* B13：报警后 1–2 帧 */
     do_snapshot(1U);
     do_display(DISP_MODE_CUTOFF, TXT_PLEASE_RESET, "");
+}
+
+/* ===================================================================== */
+/* 两档保护的回差解除（2026-12-21）                                      */
+/*   报警档 70 ℃：只报警不断电；回落到 thr_warn−回差 → 退出 ALARM        */
+/*   断电档 90 ℃/损坏档：断电并锁定；回落到 thr_cut−回差 → 解除锁定      */
+/*   解除后**不自动闭合继电器**，重新上电仍受 B12「≥70 ℃ 拒闭」把关      */
+/* ===================================================================== */
+void app_on_warn_cleared(app_ctx_t *ctx, uint32_t now_ms)
+{
+    if (!ctx || ctx->state != LINK_STATE_ALARM) {
+        return;
+    }
+    do_speak(TXT_COOLED);
+    app_transition(ctx, ctx->relay_closed ? LINK_STATE_MONITOR : LINK_STATE_WAIT_ARM, now_ms);
+    do_display(ctx->relay_closed ? DISP_MODE_MONITOR : DISP_MODE_IDLE, "COOLED", "");
+}
+
+void app_on_cut_cleared(app_ctx_t *ctx, uint32_t now_ms)
+{
+    if (!ctx || ctx->state != LINK_STATE_CUTOFF) {
+        return;
+    }
+    ctx->locked = 0U;
+    do_set_locked_nvs(0U);
+    ctx->relay_closed = 0U;
+    ctx->motor_pwr_on = 0U;
+    (void)do_relay(0U);         /* 保持断开：不因解除锁定而自动上电 */
+    (void)do_motor_power(0U);
+    do_speak(TXT_UNLOCKED);
+    app_transition(ctx, LINK_STATE_WAIT_ARM, now_ms);
+    do_display(DISP_MODE_IDLE, "COOLED", "");
 }
 
 /* ===================================================================== */

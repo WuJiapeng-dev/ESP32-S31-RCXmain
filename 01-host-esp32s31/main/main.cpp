@@ -731,6 +731,13 @@ void HandleJudgeResult(judge_result_t jr, const hotspot_t &hs, uint32_t now) {
                      hs.t_max, (unsigned)hs.x, (unsigned)hs.y,
                      matched ? hit.ref : "-");
         } else {
+            /*
+             * 报警档（≥70 ℃）只报警不断电：已在 ALARM 时不再重复播报/存快照，
+             * 等温度回落到回差以下由 AppTask 的解除逻辑退出 ALARM。
+             */
+            if (g_ctx.state == LINK_STATE_ALARM) {
+                return;
+            }
             evt_alarm_t a;
             memset(&a, 0, sizeof(a));
             a.cause = ALARM_CAUSE_WARN;
@@ -798,6 +805,15 @@ static void AppTask(void *) {
             ESP_LOGW(kTag, "reset detected -> judge latch cleared (%s)",
                      app_state_name(g_ctx.state));
         }
+        /*
+         * 进入 WAIT_ARM（即将给被测板上电）时主动做一次 FFC 校准：
+         * 开机 FFC + 每 30 s 周期 FFC 由 thermal_preview 内部自动完成，
+         * 这里只是在上电前再校一次，避免带着漂移去判温。
+         */
+        if (g_ctx.state == LINK_STATE_WAIT_ARM && prev_state != LINK_STATE_WAIT_ARM) {
+            thermal_request_ffc();
+            ESP_LOGI(kTag, "WAIT_ARM entered -> FFC requested");
+        }
         prev_state = g_ctx.state;
 
         /* ---- 1) 热像 → 热点 → 判定（≈15 Hz，与帧率对齐） ---- */
@@ -861,6 +877,44 @@ static void AppTask(void *) {
 
                 judge_result_t jr = judge_feed(&g_judge, &hs, now);
                 HandleJudgeResult(jr, hs, now);
+
+                /*
+                 * 两档保护的回差解除（2026-12-21）：
+                 *   · 报警档（≥70 ℃ 持续 3 s）：只报警不断电，回落到 65 ℃ 以下并持续
+                 *     JUDGE_CLEAR_HOLD_MS 才退出 ALARM；
+                 *   · 断电档（≥90 ℃ 或损坏档）：断电并锁定，回落到 85 ℃ 以下并持续
+                 *     JUDGE_CLEAR_HOLD_MS 才解除锁定，回 WAIT_ARM；
+                 *     解除后不自动上电，重新闭合仍受 B12「≥70 ℃ 拒闭」把关。
+                 *   底层闩锁/序号应答/重传继续用仓库 B 的实现。
+                 *
+                 * 判据放在这里而不是 judge_feed：judge 在 CUT 后闩锁返回 NONE，
+                 * 但温度仍在刷新，回差解除必须能看到当前温度。
+                 */
+                static uint32_t s_clear_since_ms = 0;
+                bool cleared = false;
+                if (g_ctx.state == LINK_STATE_CUTOFF) {
+                    cleared = judge_cut_cleared(&g_judge, hs.t_max);
+                } else if (g_ctx.state == LINK_STATE_ALARM) {
+                    cleared = judge_warn_cleared(&g_judge, hs.t_max);
+                }
+                if (cleared) {
+                    if (s_clear_since_ms == 0U) {
+                        s_clear_since_ms = (now != 0U) ? now : 1U;
+                    } else if ((now - s_clear_since_ms) >= JUDGE_CLEAR_HOLD_MS) {
+                        s_clear_since_ms = 0U;
+                        if (g_ctx.state == LINK_STATE_CUTOFF) {
+                            app_on_cut_cleared(&g_ctx, now);
+                            ESP_LOGW(kTag, "CUT tier cleared: t=%.1f -> lock released, WAIT_ARM",
+                                     hs.t_max);
+                        } else {
+                            app_on_warn_cleared(&g_ctx, now);
+                            ESP_LOGI(kTag, "WARN tier cleared: t=%.1f -> back to monitoring",
+                                     hs.t_max);
+                        }
+                    }
+                } else {
+                    s_clear_since_ms = 0U;
+                }
             }
 
             /* 断流保护：帧龄 > kThermalStaleMs 即判链路故障，与有无像素无关（§6）

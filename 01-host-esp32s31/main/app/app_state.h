@@ -135,6 +135,19 @@ void app_on_cmd_rx(app_ctx_t *ctx, const evt_cmd_rx_t *c, uint32_t now_ms);
 void app_on_link_fault(app_ctx_t *ctx, const evt_link_fault_t *f, uint32_t now_ms);
 void app_on_alarm(app_ctx_t *ctx, const evt_alarm_t *a, uint32_t now_ms);
 void app_on_cutoff(app_ctx_t *ctx, const evt_cutoff_t *c, uint32_t now_ms);
+
+/**
+ * @brief 两档保护的回差解除（2026-12-21）
+ *
+ * - app_on_warn_cleared：70 ℃ 报警档回落（≤thr_warn−回差）→ 退出 ALARM，
+ *   回到原监测状态；报警档**从不切断继电器**。
+ * - app_on_cut_cleared：90 ℃ / 损坏档断电锁定后回落（≤thr_cut−回差）→ 解除锁定
+ *   并回 WAIT_ARM；**不自动闭合继电器**，重新上电仍受 B12「≥70 ℃ 拒闭」把关。
+ *
+ * 底层锁存、序号应答与重传继续用仓库 B 的实现，这里只做状态层面的解除。
+ */
+void app_on_warn_cleared(app_ctx_t *ctx, uint32_t now_ms);
+void app_on_cut_cleared(app_ctx_t *ctx, uint32_t now_ms);
 void app_on_reset(app_ctx_t *ctx, const evt_reset_t *r, uint32_t now_ms);
 void app_on_recog_result(app_ctx_t *ctx, const evt_recog_result_t *r, uint32_t now_ms);
 void app_on_dock_ok(app_ctx_t *ctx, uint32_t now_ms);

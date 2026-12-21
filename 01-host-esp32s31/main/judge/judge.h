@@ -40,6 +40,7 @@ extern "C" {
 typedef struct {
     float    thr_warn_c;          /* 默认 70.0（cfg/thr_warn） */
     float    thr_cut_c;           /* 默认 90.0（cfg/thr_cut） */
+    float    hysteresis_c;        /* 解除回差，默认 5.0：温度回落 5 ℃ 才解除报警/锁定 */
     uint32_t warn_duration_ms;    /* 默认 3000 */
     uint8_t  cut_consecutive;     /* 默认 2（≥90 ℃ 连续帧数） */
     int16_t  bbox_expand_px;      /* 默认 2（§11.3 外扩） */
@@ -161,6 +162,22 @@ judge_result_t judge_feed(judge_state_t *st, const hotspot_t *hotspot, uint32_t 
  * 清闩锁同时清零连续计数与计时，避免复位后立即再次脱扣。
  */
 void judge_ack_cut(judge_state_t *st);
+
+/**
+ * @brief 报警档（≥70 ℃）是否已回落到可解除
+ *
+ * 两档保护：70 ℃ 只报警不断电；温度回落到 thr_warn − 回差（默认 65 ℃）才算解除。
+ * 调用方应再叠加持续时间（judge_clear_hold_ms）防抖。
+ */
+bool judge_warn_cleared(const judge_state_t *st, float t_max);
+
+/**
+ * @brief 断电档（≥90 ℃ 或损坏档）是否已回落到可解除
+ *
+ * 温度回落到 thr_cut − 回差（默认 85 ℃）才算解除；解除后仍需显式重新上电，
+ * 不会自动闭合继电器（§3.5 复位后高温拒闭继续生效）。
+ */
+bool judge_cut_cleared(const judge_state_t *st, float t_max);
 
 /**
  * @brief 测温链路故障判定（§11.2：无帧 >2 s / USB 掉线 → 与超温同路径）

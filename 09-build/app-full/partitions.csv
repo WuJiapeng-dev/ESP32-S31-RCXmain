@@ -20,3 +20,6 @@
 nvs,        data, nvs,      0x9000,   0x6000,
 phy_init,   data, phy,      0xf000,   0x1000,
 factory,    app,  factory,  0x10000,  0x400000,
+# 网页资源分区（2026-12-21）：检验网站打包进 SPIFFS，设备自己提供完整页面。
+# 紧跟 factory 之后，**不改动 4 MB app 分区**，app 起始偏移 0x10000 也不变。
+spiffs,     data, spiffs,   0x410000, 0x200000,

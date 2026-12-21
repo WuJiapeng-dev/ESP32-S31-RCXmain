@@ -171,6 +171,8 @@ typedef enum {
 #define JUDGE_THR_CUT_C           90.0f   /* ≥90 ℃ 连续 2 帧 → 立即报警+断电 */
 #define JUDGE_THR_CUT_FRAMES      2U      /* 连续帧数（或 3 帧中 2 帧） */
 #define JUDGE_SINGLE_SPIKE_LOG_ONLY 1U    /* 单帧尖峰只记日志不脱扣（§3.3） */
+#define JUDGE_HYST_C              5.0f    /* 两档保护解除回差：温度回落 5 ℃ 才解除 */
+#define JUDGE_CLEAR_HOLD_MS       3000U   /* 回落后需持续 3 s 才解除（防抖动反复） */
 
 #define PIXEL_TEMP_MIN_C          (-20.0f) /* 像素温度合理范围下限（NVS 可调） */
 #define PIXEL_TEMP_MAX_C          150.0f   /* 像素温度合理范围上限（NVS 可调） */
