@@ -53,16 +53,41 @@ TARGETS = [
     ("01-host-esp32s31/tools/calib/README_09.md", "README_09"),
     ("03-web-verify/README_13.md", "README_13"),
     ("docs/evidence/app/README_集成验证.md", "README_集成验证"),
+    # 2026-12-21 内存优化与两档保护（分章节文档）
+    ("docs/2026-12-21-内存优化/00-阅读索引.md", "2026-12-21-00-阅读索引"),
+    ("docs/2026-12-21-内存优化/01-前提纠正-两套代码不是同一套.md", "2026-12-21-01-前提纠正"),
+    ("docs/2026-12-21-内存优化/02-网站可用性核查.md", "2026-12-21-02-网站可用性核查"),
+    ("docs/2026-12-21-内存优化/03-麦克风可用性核查.md", "2026-12-21-03-麦克风可用性核查"),
+    ("docs/2026-12-21-内存优化/04-API密钥接入核查.md", "2026-12-21-04-API密钥接入核查"),
+    ("docs/2026-12-21-内存优化/05-编译结果与内存实测.md", "2026-12-21-05-编译结果与内存实测"),
+    ("docs/2026-12-21-内存优化/06-接线风险-SPI2与TB6612引脚冲突.md", "2026-12-21-06-引脚冲突"),
+    ("docs/2026-12-21-内存优化/07-新版接线.md", "2026-12-21-07-新版接线"),
+    ("docs/2026-12-21-内存优化/08-网站配置使用.md", "2026-12-21-08-网站配置使用"),
+    ("docs/2026-12-21-内存优化/09-待确认事项.md", "2026-12-21-09-待确认事项"),
 ]
+
+
+def _only_filter():
+    """--only <子串>：只转换输出名包含该子串的条目（避免全量重转已打开的 Word）"""
+    if "--only" not in sys.argv:
+        return None
+    i = sys.argv.index("--only")
+    if i + 1 >= len(sys.argv):
+        print("用法: python tools/gen_all_docx.py --only <输出名子串>")
+        sys.exit(2)
+    return sys.argv[i + 1]
 
 
 def main():
     list_only = "--list" in sys.argv
+    only = _only_filter()
     os.makedirs(WORD_DIR, exist_ok=True)
 
     ok = 0
     skipped = 0
     for rel, outname in TARGETS:
+        if only and only not in outname:
+            continue
         src = os.path.join(ROOT, rel)
         if not os.path.isfile(src):
             print("[skip] 源文件不存在: %s" % rel)
