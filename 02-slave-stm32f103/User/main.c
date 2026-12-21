@@ -35,8 +35,7 @@ static uint32_t s_last_status_tx_ms = 0;
 static uint32_t s_last_key_ms = 0;
 static uint32_t s_last_display_ms = 0;   /* 底部状态条刷新计时（1 Hz） */
 
-/* 热像帧 / 可见光帧行缓冲（F103 20 KB RAM：热像帧 9600 B 由 link 模块缓存，
- * 显示时直接读 link_get_thermal_view()，无需二次拷贝） */
+/* 热像显示数据由 SPI 行流直接落屏（spidisplay），UART 不再缓存整帧或行缓冲 */
 
 /* 软到站（§3.7）：运动定时 + 基准帧比对 */
 static uint32_t s_move_start_ms = 0;

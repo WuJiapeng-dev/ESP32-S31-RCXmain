@@ -49,13 +49,10 @@ extern "C" {
 #ifndef F103_LINK_RX_DMA_SIZE
 #define F103_LINK_RX_DMA_SIZE     2048U      /* DMA 环形接收缓冲（F103 RAM 20 KB） */
 #endif
-/* ⚠ F103 只有 20 KB SRAM（§3.7）。最大可接收帧 = 热像帧 7+9600 = 9607 B；
- * 可见光帧 38407 B **超出 F103 物理能力**，按 §3.7「可见光仅识别期间」由 S31 侧
- * 降采样/裁剪后发送（见 README_07 §6 已知限制 L-01），F103 端不缓存整帧。
- * 组装缓冲必须按"可接收最大帧长"而非 §11.1 全局 max payload 40000 分配，
- * 否则 40007 B 的静态缓冲直接撑爆 20 KB RAM（armlink L6406E 实测）。 */
+/* UART 只保留命令(4 B)/状态(8 B)/ACK(3 B)。热像与可见光显示只走 SPI，
+ * 不再为已废弃的 0x01/0x05 整帧保留 9607 B 静态组装缓冲。 */
 #ifndef F103_LINK_MAX_RX_FRAME
-#define F103_LINK_MAX_RX_FRAME    (LINK_OVERHEAD_BYTES + LINK_THERMAL_PAYLOAD_BYTES)  /* 9607 */
+#define F103_LINK_MAX_RX_FRAME    (LINK_OVERHEAD_BYTES + sizeof(link_status_payload_t))
 #endif
 #ifndef F103_LINK_CMD_REPEAT_GUARD
 #define F103_LINK_CMD_REPEAT_GUARD 1U        /* 相同 seq 去重（§11.6）        */
@@ -84,15 +81,6 @@ typedef struct {
     uint32_t rx_ms;            /* 收帧时刻（F103 ms 时基） */
 } link_cmd_rx_t;
 
-/* 最近一次收到热像帧的信息（行指针在 link 模块内，供显示模块取用） */
-typedef struct {
-    const uint16_t *pixels;    /* 80×60 RGB565，行优先 */
-    uint16_t width;
-    uint16_t height;
-    uint32_t seq;              /* 帧计数（F103 侧累计有效热像帧数） */
-    uint32_t rx_ms;
-} link_thermal_view_t;
-
 /* 最近一次状态帧（0x02） */
 typedef struct {
     link_status_payload_t payload;
@@ -114,17 +102,8 @@ void link_init(void);
 /** @brief 主循环轮询：抽干 DMA 环形缓冲、解析、去重、生成应答（应在 10 ms 内调用一次） */
 void link_poll(uint32_t now_ms);
 
-/**
- * @brief 发送热像帧（9600 B payload，§11.1 0x01）
- * @return true 已入队
- */
-bool link_send_thermal(const uint16_t *pixels_80x60);
-
 /** @brief 发送状态帧（8 B payload，1 Hz，§11.1 0x02） */
 bool link_send_status(const link_status_payload_t *status);
-
-/** @brief 发送可见光帧（38400 B payload，识别期间，§11.1 0x05） */
-bool link_send_visible(const uint16_t *pixels_160x120);
 
 /**
  * @brief 发送命令帧（F103 侧一般为回 ack 或上报按键事件，§11.1 0x03）
@@ -140,9 +119,6 @@ void link_set_cmd_callback(link_cmd_callback_t cb);
 
 /** @brief 注册 watchdog 回调（500 ms 无有效帧时调用一次） */
 void link_set_watchdog_callback(link_watchdog_callback_t cb);
-
-/** @brief 取最近热像帧视图（未收到过返回 false） */
-bool link_get_thermal_view(link_thermal_view_t *out);
 
 /** @brief 取最近状态帧视图 */
 bool link_get_status_view(link_status_view_t *out);

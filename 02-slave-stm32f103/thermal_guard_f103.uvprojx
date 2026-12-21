@@ -413,16 +413,6 @@
           </Files>
         </Group>
         <Group>
-          <GroupName>display</GroupName>
-          <Files>
-            <File>
-              <FileName>display.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>.\User\display\display.c</FilePath>
-            </File>
-          </Files>
-        </Group>
-        <Group>
           <GroupName>spidisplay</GroupName>
           <Files>
             <File>

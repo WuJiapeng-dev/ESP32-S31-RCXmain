@@ -35,10 +35,8 @@
  *                                   │                            F103 落 PB5/PB6
  *                                   │                            (继电器/负载开关)
  *                                   │
- *                                   └─ RenderPalette80x60 ──9600B──> SendThermalFrame
- *                                                                        │
- *                                                                        v
- *                                                                  F103 屏 320×240
+ *                                   └─ 160×120 伪彩索引 ──SPI 行流──> F103 屏 160×120
+ *                                     （UART 只走命令/状态/ACK，图像通路已停用）
  *
  *  ES8389 麦克风 ──> audio_cmd_tick ──> app_on_voice_cmd
  *  F103 按键 PB0/PB1 ──cmd10/11/12──> 链路 ──> app_on_key
@@ -103,7 +101,6 @@
 #include "net/ws_server.h"
 #include "net/storage.h"
 #include "net/cloud_voice.h"
-#include "net/view_bridge.h"
 #include "calibrate.h"   /* 模块 09：4 点仿射最小二乘 + NVS 存取 */
 #include "thermal_optics.h"
 #include "uart_link.h"
@@ -114,13 +111,13 @@ constexpr const char *kTag = "APP";
 
 /* ===================================================================== */
 /* 全局上下文                                                             */
-/*   element_map_t ≈11 KB：**必须静态**（真机实测栈分配触发 Stack fault）   */
+/*   element_map_t ≈11 KB：PSRAM 持有，禁止内部 BSS/栈分配。               */
 /* ===================================================================== */
 app_ctx_t         g_ctx;
 app_evt_queue_t   g_q;
 judge_state_t     g_judge;
 judge_affine_t    g_affine;   /* 多工位坐标换算（NVS map/affine_<station> 载入） */
-element_map_t     g_map;
+element_map_t    *g_map = nullptr;
 power_state_t     g_power;
 power_config_t    g_pcfg;
 audio_cmd_state_t g_audio_cmd;
@@ -156,8 +153,8 @@ uint32_t g_frame_age_ms = 0xFFFFFFFFU;
 /*   状态镜像限 1 Hz。                                                     */
 /* ===================================================================== */
 namespace {
-/* 只需容纳"热像帧 9600 + 帧开销 7"，不必按全局 40000 上限分配 */
-uint8_t g_mirror_buf[LINK_THERMAL_PAYLOAD_BYTES + LINK_OVERHEAD_BYTES + 16U];
+/* 当前只镜像 8 字节状态帧；旧 UART 热像镜像已停用，不再静态占 9.6 KB。 */
+uint8_t g_mirror_buf[LINK_OVERHEAD_BYTES + sizeof(link_status_payload_t)];
 uint32_t g_mirror_status_ms = 0;
 uint32_t g_mirror_thermal_cnt = 0;
 uint32_t g_mirror_status_cnt = 0;
@@ -391,14 +388,14 @@ static void VoiceCmdTask(void *)
 
 static TaskHandle_t s_voice_task = nullptr;
 
-/* 网站切换屏幕显示源：{"cmd":"view","src":"camera"|"thermal"} */
+/* SPI 屏幕只保留 160×120 热像行流；旧 UART 摄像头/热像桥已移除。 */
 static bool ViewSwitch(bool camera)
 {
-    if (camera && !view_bridge_camera_ok()) {
-        ESP_LOGW(kTag, "view switch: 摄像头不可用（未插模组或初始化失败）");
+    if (camera) {
+        ESP_LOGW(kTag, "view switch: SPI 屏幕仅支持热像，摄像头仅在识别时按需启用");
         return false;
     }
-    view_bridge_set_source(camera ? VIEW_SRC_CAMERA : VIEW_SRC_THERMAL);
+    cam_service_preview(false);
     return true;
 }
 /** 触发一次语音指令识别（非阻塞，立即返回） */
@@ -718,7 +715,7 @@ void HandleJudgeResult(judge_result_t jr, const hotspot_t &hs, uint32_t now) {
         judge_hit_t hit;
         memset(&hit, 0, sizeof(hit));
         const bool matched = judge_match_hotspot(
-            &g_map, g_affine.valid ? &g_affine : nullptr, hs.x, hs.y,
+            g_map, g_affine.valid ? &g_affine : nullptr, hs.x, hs.y,
                                                  2 /*expand_px*/, 8 /*nearest_max_px*/,
                                                  &hit);
         if (jr == JUDGE_CUT) {
@@ -758,7 +755,7 @@ void HandleJudgeResult(judge_result_t jr, const hotspot_t &hs, uint32_t now) {
 
 /* ===================================================================== */
 /* 说明：链路任务与热像任务均由各自模块内部创建                          */
-/*   - uart_link.cpp：Start() 内部建 rx_task_ / tx_task_（RunRx/RunTx 为 private）*/
+/*   - uart_link.cpp：Start() 内部建单个 link_io 收发任务（4096 栈）      */
 /*   - thermal_camera.cpp：内部建 usb_lib_task_ / event_task_ / calc_task_  */
 /* 因此本文件只需建 audio 与 app 两个任务。                              */
 /* ===================================================================== */
@@ -779,7 +776,8 @@ static void AudioPollTask(void *) {
 /* ===================================================================== */
 static void AppTask(void *) {
     uint32_t last_judge_ms = 0;
-    uint32_t last_status_tx = 0;
+    uint32_t last_status_tx = 0;   /* F103 链路保活（200 ms） */
+    uint32_t last_log_ms = 0;      /* 1 Hz 观测日志与 USB 镜像 */
     link_state_t prev_state = g_ctx.state;
 
     /* P1-8：本任务注册看门狗，循环内喂狗（先查状态再 add，避免 already subscribed 报错） */
@@ -933,12 +931,26 @@ static void AppTask(void *) {
             }
         }
 
-        /* ---- 5) 状态帧上报 F103（1 Hz，§11.1 0x02，8 B） ---- */
-        if ((now - last_status_tx) >= 1000U) {
+        /* ---- 5) 状态帧上报 F103（§11.1 0x02，8 B） ---- */
+        /*
+         * 5a) 链路保活：200 ms 一次。
+         *
+         * 【为什么不是 1 Hz】F103 侧 link_poll 的看门狗是"500 ms 无有效帧 → 本地断继电器
+         * + 切电机"（§17 失效安全，不允许为省内存放宽）。旧实现靠每 200 ms 一帧的
+         * UART 热像帧喂这只看门狗；热像改走 SPI、UART 图像通路删除后，1 Hz 的状态帧
+         * 间隔 1000 ms > 500 ms，会让 F103 反复判链路丢失并失效安全断电。
+         * 因此把状态帧提到 200 ms 一帧（15 B/帧，4.5 Mbps 下可忽略），看门狗语义不变。
+         */
+        if ((now - last_status_tx) >= 200U) {
             last_status_tx = now;
             (void)Link().SendStatus(static_cast<uint8_t>(g_ctx.state),
-                                          g_last_t_max, g_ctx.station,
-                                          g_ctx.relay_closed, g_ctx.motor_pwr_on);
+                                    g_last_t_max, g_ctx.station,
+                                    g_ctx.relay_closed, g_ctx.motor_pwr_on);
+        }
+
+        /* 5b) 1 Hz：USB 镜像 + 热像/链路观测日志（与保活解耦，避免日志刷屏） */
+        if ((now - last_log_ms) >= 1000U) {
+            last_log_ms = now;
 
             /* 同时把状态帧镜像到 USB CDC，供检验网站显示状态条（1 Hz） */
             MirrorStatusToUsb(now);
@@ -1037,6 +1049,16 @@ extern "C" void app_main(void) {
     ESP_LOGI(kTag, "config init -> %s (ssid=%s)",
              cfg_ok ? "NVS OK" : "RAM ONLY", app_config_get()->ssid);
 
+    /* 元件地图约 11 KB，保留完整 128 项容量但驻留 PSRAM。分配失败只降级
+     * 元件定位，judge_match_hotspot(nullptr) 仍走区域告警，不影响断电保护。 */
+    g_map = static_cast<element_map_t *>(
+        heap_caps_malloc(sizeof(*g_map), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (g_map != nullptr) {
+        memset(g_map, 0, sizeof(*g_map));
+    } else {
+        ESP_LOGE(kTag, "element map PSRAM alloc failed -> region-only alarm mode");
+    }
+
     /*
      * 1b) WiFi 必须**最先**启动（2026-12-10 修复 ESP_ERR_NO_MEM）
      *
@@ -1105,12 +1127,12 @@ extern "C" void app_main(void) {
 
     LoadAffineFromNvs();
 
-    memset(&g_map, 0, sizeof(g_map));
-    {
+    if (g_map != nullptr) {
+        memset(g_map, 0, sizeof(*g_map));
         uint8_t degraded = 0U;
-        if (element_map_load(&g_map, &degraded)) {
+        if (element_map_load(g_map, &degraded)) {
             ESP_LOGI(kTag, "element map loaded: %u items, degraded=%u",
-                     (unsigned)g_map.count, (unsigned)degraded);
+                     (unsigned)g_map->count, (unsigned)degraded);
         } else {
             ESP_LOGW(kTag, "element map not found -> region-only alarm mode");
         }
@@ -1177,19 +1199,8 @@ extern "C" void app_main(void) {
         }
     }
 
-    /*
-     * 7b) 屏幕显示桥（2026-12-10 新增）
-     *
-     * 板上 STM32 跑的是本工程 UART 版固件，只认 0x01 热像帧（80×60 RGB565）。
-     * 热像已改走 SPI，因此这里把热像/摄像头画面统一转成 0x01 帧经 UART 发给
-     * STM32 —— **STM32 无需改动即可出图**。
-     * 摄像头画面复用同一条通道：正确 RGB565，颜色不被伪彩污染。
-     */
-    if (view_bridge_start()) {
-        ESP_LOGI(kTag, "display bridge ACTIVE (thermal SPI + UART 0x01 bridge)");
-    } else {
-        ESP_LOGW(kTag, "display bridge failed -> 屏幕可能无图（保护链不受影响）");
-    }
+    /* 7b) UART view_bridge 已停用：屏幕只由 thermal_preview 的 SPI 行流驱动，
+     * 不再创建 38.4 KB 全帧、19.2 KB 摄像头副本或 200 ms UART 发图任务。 */
 
     /* 8) 语音服务 */
     if (audio_service_init()) {

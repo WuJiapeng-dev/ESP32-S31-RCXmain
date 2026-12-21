@@ -30,31 +30,11 @@
 static uint8_t  s_dma_buf[F103_LINK_RX_DMA_SIZE];
 static volatile uint32_t s_dma_read_pos;
 
-/* 断帧组装缓冲（最大 1 帧）。
- * 说明：载荷直接指向 s_frame_buf 内的位置（link_payload），不再单独拷贝。
- * ⚠ 按 F103_LINK_MAX_RX_FRAME（9607 B = 热像帧）分配，不是 §11.1 的全局 40000：
- *   F103 仅 20 KB SRAM，按 40007 B 分配会直接撑爆（armlink L6406E 实测）。 */
+/* 短帧组装缓冲：最大为 7+8=15 B。图像只走 SPI，不在 UART 缓存整帧/行。 */
 static uint8_t  s_frame_buf[F103_LINK_MAX_RX_FRAME];
 static uint32_t s_frame_len;
 
-/* 热像帧缓存（80×60×2 = 9600 B）。
- * ⚠ F103 仅 20 KB RAM：不再单独分配 s_thermal_buf，而是把组装缓冲
- *   s_frame_buf（9607 B，已含 28 B 之外的帧开销）直接当作热像帧的交付缓冲，
- *   pixels 指向 s_frame_buf + LINK_HEADER_BYTES。节省 9600 B（armlink 实测总 RW 24 KB→14 KB）。
- * 注意：解析完一帧后若继续用 s_frame_buf 组装下一帧，会覆盖上一帧内容，
- *   因此约定"解析到热像帧即交付，且不再在同一缓冲尾部拼接下一帧直到被消费"——
- *   由 s_thermal_ready 标志与 link_get_thermal_view() 的消费方保证。 */
-static uint16_t *s_thermal_buf = 0;   /* 指向 s_frame_buf 内的像素区 */
-
-/* 可见光帧（160×120×2 = 38400 B > F103 RAM，无法整体缓存）：
- * 只在识别期间由 S31 下发；F103 逐行落屏，故此处只保留最近一行的拷贝窗口。 */
-static uint16_t s_visible_line[LINK_VISIBLE_W];   /* 仅调试占位（L-01） */
-
-/* F103 无动态内存：缓冲区全部静态分配，堆置 0（startup 里 Heap_Size=0） */
-
-static link_thermal_view_t s_thermal_view;
 static link_status_view_t  s_status_view;
-static bool                s_thermal_ready;
 static bool                s_status_ready;
 
 static link_stats_t        s_stats;
@@ -68,9 +48,8 @@ static bool     s_watchdog_fired = true;   /* 上电即视为未联通，等首�
 static uint32_t s_last_cmd_seq = 0;
 static bool     s_last_cmd_valid = false;
 
-/* 发送行缓冲：F103 只需发命令(11B)/状态(15B)/按键事件(11B)，
- * 热像与可见光帧由 S31 单向下发，F103 不回发大帧 → 64 B 足够（省 RAM）。 */
-static uint8_t  s_tx_line[128U];
+/* F103 只需发命令(11B)/状态(15B)/按键事件(11B)/ACK(10B)，全部用栈上小缓冲组包，
+ * 不再保留静态发送行缓冲。 */
 
 /* ===================================================================== */
 /* 内部工具                                                              */
@@ -100,9 +79,7 @@ static void link_usart_tx_bytes(const uint8_t *data, uint32_t len) {
 /* ===================================================================== */
 void link_init(void) {
     memset(&s_stats, 0, sizeof(s_stats));
-    memset(&s_thermal_view, 0, sizeof(s_thermal_view));
     memset(&s_status_view, 0, sizeof(s_status_view));
-    s_thermal_ready = false;
     s_status_ready = false;
     s_frame_len = 0;
     s_dma_read_pos = 0;
@@ -205,22 +182,6 @@ static void link_dispatch(uint8_t type, const uint8_t *payload, uint16_t len)
         link_send_ack(ack.ack_type, ack.seq, ack.ok);
         break;
 
-    case LINK_TYPE_THERMAL:
-        if (len != LINK_THERMAL_PAYLOAD_BYTES) {
-            ++s_stats.len_errors;
-            return;
-        }
-        /* payload 就指向 s_frame_buf + LINK_HEADER_BYTES（link_payload），
-         * 直接引用，无需再拷贝（省 9600 B RAM）。 */
-        s_thermal_buf = (uint16_t *)(void *)payload;
-        s_thermal_view.pixels = s_thermal_buf;
-        s_thermal_view.width = LINK_THERMAL_W;
-        s_thermal_view.height = LINK_THERMAL_H;
-        s_thermal_view.seq = (uint32_t)(s_stats.rx_frames);
-        s_thermal_view.rx_ms = s_last_rx_ms;
-        s_thermal_ready = true;
-        break;
-
     case LINK_TYPE_STATUS:
         if (len != sizeof(link_status_payload_t)) {
             ++s_stats.len_errors;
@@ -232,15 +193,10 @@ static void link_dispatch(uint8_t type, const uint8_t *payload, uint16_t len)
         s_status_ready = true;
         break;
 
+    case LINK_TYPE_THERMAL:
     case LINK_TYPE_VISIBLE:
-        if (len != LINK_VISIBLE_PAYLOAD_BYTES) {
-            ++s_stats.len_errors;
-            return;
-        }
-        /* ⚠ 已知限制 L-01：可见光帧 38400 B 超出 F103 20 KB SRAM 能力，
-         * 无法整帧缓存。一期按"识别期间由 S31 降采样到 160×120 后逐块/降帧下发"
-         * 在模块 07/01 联调时细化；此处仅保留首行供调试，整帧计数丢弃。 */
-        memcpy(s_visible_line, payload, LINK_VISIBLE_W * 2U);
+        /* 旧 UART 图像通路已删除；显示数据仅由 SPI 接收。 */
+        ++s_stats.type_errors;
         break;
 
     case LINK_TYPE_ACK:
@@ -401,43 +357,11 @@ bool link_send_status(const link_status_payload_t *status) {
     return true;
 }
 
-/* 分块发送大帧：9600 B 热像分 512 B 块打包发送；
- * 注意：§11.1 帧是一个不可分割的帧，因此这里按整帧组包到 s_tx_line（10 KB，可容纳热像帧）。 */
-bool link_send_thermal(const uint16_t *pixels_80x60) {
-    size_t n;
-
-    if (pixels_80x60 == 0) {
-        return false;
-    }
-    n = link_pack(s_tx_line, sizeof(s_tx_line), LINK_TYPE_THERMAL,
-                  (const uint8_t *)pixels_80x60, (uint16_t)LINK_THERMAL_PAYLOAD_BYTES);
-    if (n == 0U) {
-        return false;
-    }
-    link_usart_tx_bytes(s_tx_line, (uint32_t)n);
-    return true;
-}
-
-bool link_send_visible(const uint16_t *pixels_160x120) {
-    /* 可见光帧 38400 B 超出 F103 的 s_tx_line 容量与 RAM 预算：
-     * 一期由 S31 直发并在 F103 流式落屏（模块 07 实现）；此处仅作编译期占位。 */
-    (void)pixels_160x120;
-    return false;
-}
-
 /* ===================================================================== */
 /* 查询                                                                  */
 /* ===================================================================== */
 void link_set_cmd_callback(link_cmd_callback_t cb) { s_cmd_cb = cb; }
 void link_set_watchdog_callback(link_watchdog_callback_t cb) { s_watchdog_cb = cb; }
-
-bool link_get_thermal_view(link_thermal_view_t *out) {
-    if (out == 0 || !s_thermal_ready) {
-        return false;
-    }
-    *out = s_thermal_view;
-    return true;
-}
 
 bool link_get_status_view(link_status_view_t *out) {
     if (out == 0 || !s_status_ready) {

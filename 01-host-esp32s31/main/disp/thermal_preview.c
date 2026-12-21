@@ -1457,15 +1457,15 @@ esp_err_t thermal_run(void)
      * ⚠ s_pkt 是 SPI 发送缓冲，必须放**内部 RAM**：
      *   ESP32 的 SPI DMA 访问不了 PSRAM，指针在 PSRAM 时 spi_device_transmit
      *   会退化到逐字节拷贝的慢路径，实测一包从 165us 变成 10ms，整帧 1.2 秒。
-     * s_idx 是每包被逐字节读取的源，也放内部 RAM，避免 PSRAM 随机读的开销。
-     * 其余大缓冲（raw/corr/ffc）只在 CPU 里整块处理，放 PSRAM 即可。 */
+     * s_idx/s_rot 仅由 CPU 逐字节读取，放 PSRAM；真正进入 SPI DMA 的只有
+     * 166 字节 s_pkt，因此无需让 19.2 KB 索引图常驻内部 RAM。 */
     s_raw     = th_alloc(sizeof(uint16_t) * IMG_PIXELS);
     s_corr    = th_alloc(sizeof(uint16_t) * IMG_PIXELS);
     s_ffc_ref = th_alloc(sizeof(uint16_t) * IMG_PIXELS);
     s_ffc_sum = th_alloc(sizeof(uint32_t) * IMG_PIXELS);
     s_hist    = th_alloc(sizeof(uint16_t) * HIST_BUCKETS);
 
-    s_idx = heap_caps_malloc(IMG_PIXELS, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    s_idx = heap_caps_malloc(IMG_PIXELS, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s_pkt = heap_caps_malloc(LINK_PKT_BYTES, MALLOC_CAP_DMA);
     s_rot = th_alloc(IMG_PIXELS);          /* 旋转结果，CPU 访问，放 PSRAM 即可 */
 

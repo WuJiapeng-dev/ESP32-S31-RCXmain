@@ -13,10 +13,9 @@
  *   位 bang 退路（默认关，BOARD_LINK_BITBANG=0）：CLK/DATA/READY 三线，另行编排
  *
  * 【职责】
- *   - 发送：按优先级发送 命令帧/状态帧/热像帧/可见光帧；命令帧 seq+ack 200ms 超时重发×3；
- *   - 接收：环形缓冲 + 断帧状态机（魔数同步/len/type/CRC 校验），坏帧丢弃并计数；
- *   - 流控：seq+ack+接收缓冲水位（无 READY 线，§3.8）；水位超限暂停热像投递，不丢命令帧；
- *   - 队列满时丢最旧热像帧、保最新（§11.6）。
+ *   - 发送：命令帧/状态帧；命令帧 seq+ack 200ms 超时重发×3；
+ *   - 接收：2 KB 环形缓冲 + 断帧状态机（魔数同步/len/type/CRC 校验），坏帧丢弃并计数；
+ *   - 图像只走 disp/ SPI 行流，UART 不再接收或发送热像/可见光整帧。
  *
  * @note 类名遵循 §10「每模块一个类」：GpioLink。
  */
@@ -40,20 +39,18 @@
 #include "link_proto.h"
 #include "event_bus.h"
 
-/** 链路发送帧的优先级（§3.8：命令/状态帧优先抢占热像流） */
+/** UART 只传短帧；priority 保留在队列条目中以兼容既有统计/调试。 */
 enum class LinkPriority : uint8_t {
-    kThermal = 0,   // 热像帧（可丢）
-    kVisible = 1,   // 可见光帧（识别期间）
-    kStatus = 2,    // 状态帧 1 Hz（不丢）
-    kCommand = 3,   // 命令帧（不丢，带 seq+ack）
+    kStatus = 2,
+    kCommand = 3,
 };
 
-/** 发送队列条目 */
+/** 最大载荷为 8 字节状态帧，队列内联保存，不再逐帧 malloc/free。 */
 struct LinkTxItem {
     LinkPriority priority;
     uint8_t type;
     uint16_t payload_len;
-    uint8_t *payload;      // PSRAM 分配；消费后释放（命令/状态为小缓冲，热像为池化帧）
+    uint8_t payload[sizeof(link_status_payload_t)];
 };
 
 /** 链路统计（状态帧/日志上报用） */
@@ -87,17 +84,11 @@ public:
     /** @brief 初始化 UART1 + DMA + 队列（不启动任务） */
     esp_err_t Initialize();
 
-    /** @brief 启动 rx/tx 两个任务 */
+    /** @brief 启动单一收发任务（4096 字节栈） */
     esp_err_t Start();
 
     /** @brief 停止任务并释放 UART */
     esp_err_t Stop();
-
-    /** @brief 发送热像帧（9600 B RGB565 80×60）；队列满时丢最旧热像帧 */
-    esp_err_t SendThermalFrame(const uint16_t *pixels_80x60);
-
-    /** @brief 发送可见光帧（38400 B RGB565 160×120，仅识别期间） */
-    esp_err_t SendVisibleFrame(const uint16_t *pixels_160x120);
 
     /** @brief 发送状态帧（§11.1 8 B，1 Hz） */
     esp_err_t SendStatus(uint8_t state, float t_max, uint8_t station,
@@ -129,21 +120,18 @@ private:
     GpioLink();
     ~GpioLink() = default;
 
-    static void RxTask(void *arg);
-    static void TxTask(void *arg);
-    void RunRx();
-    void RunTx();
+    static void LinkTask(void *arg);
+    void RunIo();
+    void ParseRxStream();
 
     esp_err_t Enqueue(LinkPriority prio, uint8_t type,
-                      const uint8_t *payload, uint16_t payload_len,
-                      bool allow_drop_oldest_thermal);
+                      const uint8_t *payload, uint16_t payload_len);
     void HandleReceivedFrame(uint8_t type, const uint8_t *payload, uint16_t len);
     void WaitAck(uint8_t seq, uint32_t timeout_ms);
 
     bool initialized_ = false;
     bool running_ = false;
-    TaskHandle_t rx_task_ = nullptr;
-    TaskHandle_t tx_task_ = nullptr;
+    TaskHandle_t io_task_ = nullptr;
     QueueHandle_t tx_queue_ = nullptr;
     StreamBufferHandle_t rx_stream_ = nullptr;
     SemaphoreHandle_t ack_sem_ = nullptr;
@@ -154,14 +142,9 @@ private:
 
     LinkStats stats_ = {};
 
-    /* 断帧缓冲（PSRAM）：魔数同步 + 半帧残留 */
+    /* 短帧断帧缓冲（2 KB，PSRAM）：魔数同步 + 半帧残留 */
     uint8_t *rx_frame_buf_ = nullptr;
     size_t rx_frame_len_ = 0;
-
-    /* 热像帧复用缓冲池（避免每帧 malloc） */
-    static constexpr size_t kThermalPoolDepth = 3;
-    uint16_t *thermal_pool_[kThermalPoolDepth] = {};
-    size_t thermal_pool_in_use_ = 0;
 };
 
 /* 便捷访问 */
